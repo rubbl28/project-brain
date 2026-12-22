@@ -96,8 +96,22 @@ nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;st
 .sheet .top button{justify-self:end;color:var(--accent);font-weight:600;min-height:44px}
 @keyframes up{from{transform:translateY(100%)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.sheet .pane{animation:none}}
-.toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(0,0,0,.8);color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
+.toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--accent);color:#fff;padding:10px 16px;border-radius:999px;font-size:15px;font-weight:600;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.5);opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 .toast.on{opacity:1}
+.cele{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82);padding:24px;overflow:hidden}
+.cele.on{display:flex}
+.cele .card{position:relative;z-index:2;background:#151515;border:1px solid var(--accent);border-radius:20px;padding:28px 22px 18px;max-width:340px;width:100%;text-align:center;animation:pop .35s cubic-bezier(.2,1.4,.4,1)}
+.cele .big{font-size:52px;line-height:1;font-weight:800;color:var(--accent)}
+.cele h2{margin:12px 0 6px;font-size:24px;line-height:1.15}
+.cele p{margin:0 0 18px;color:var(--sec)}
+.cele .btn{width:100%;min-height:48px;font-size:17px}
+.cele i{position:absolute;top:-12px;width:8px;height:14px;border-radius:2px;z-index:1;animation:fall linear forwards}
+@keyframes pop{from{transform:scale(.7);opacity:0}to{transform:none;opacity:1}}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+@media (prefers-reduced-motion:reduce){.cele .card,.cele i{animation:none}.cele i{display:none}}
+.wbar{display:flex;align-items:center;gap:12px}
+.wbar .prog{flex:1;height:8px;border-radius:4px}.wbar .prog i{border-radius:4px;transition:width .3s}
+.allclear{color:var(--accent);font-weight:600}
 </style>
 </head>
 <body>
@@ -105,6 +119,7 @@ nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;st
 <main id="main"></main>
 <nav><div class="in" id="tabs"></div></nav>
 <div class="toast" id="toast"></div>
+<div class="cele" id="cele" role="dialog" aria-modal="true"><div class="card"><div class="big" id="cBig"></div><h2 id="cTitle"></h2><p id="cText"></p><button class="btn" id="cOk">Nice</button></div></div>
 <script>
 {
 const KEY='projectBrain.v1', WEEKS=12;
@@ -191,20 +206,20 @@ const taskRow=t=>`<button class="row ind ${t.isDone?'done':''}" data-act="toggle
 const delRow=(id,kind,inner)=>`<div class="row ind">${ui.editing?`<button class="del" aria-label="Delete" data-act="del-${kind}" data-id="${esc(id)}"></button>`:''}${inner}</div>`;
 
 function vToday(){
-  const w=weekNow(),fw=focusWeek(),open=S.tasks.filter(t=>t.week===fw&&!t.isDone),ci=checkedIn();
+  const w=weekNow(),fw=focusWeek(),all=S.tasks.filter(t=>t.week===fw),open=all.filter(t=>!t.isDone),ci=checkedIn(),dn=all.length-open.length;
   const next=S.projects.filter(p=>p.nextAction.trim());
   return `<div class="hello"><b>${greeting()}, Roch</b><span>${esc(weekLine())}</span></div>
   ${sh('The 12-week goal'+(S.goals.length>1?'s':''))}<div class="grp">${S.goals.map(g=>`<div class="row ind ${g.done?'gdone':''}">${ui.editing?`<button class="del" aria-label="Delete goal" data-act="del-goal" data-id="${esc(g.id)}"></button>`:`<button class="tick" aria-label="${g.done?'Untick':'Tick'} goal" data-act="goaltick" data-id="${esc(g.id)}">${g.done?IC.check:IC.circle}</button>`}<input class="f grow gtitle" value="${esc(g.title)}" data-act="gtitle" data-id="${esc(g.id)}" id="gt-${esc(g.id)}" aria-label="Goal" enterkeyhint="done" autocomplete="off"></div>`).join('')}
   <label class="row ind"><span class="tick" style="opacity:.5">${IC.circle}</span><input class="f grow" id="newGoal" placeholder="Add a goal" enterkeyhint="done" autocomplete="off"></label>
   <div class="row fn">Album drops once 1,000 people are waiting.</div></div>
-  ${sh(w===0?'Up next, week 1':'This week')}<div class="grp">${open.length?open.map(taskRow).join(''):'<div class="row sec">Nothing open. Add tasks in Plan.</div>'}</div>
+  ${sh(w===0?'Up next, week 1':'This week')}<div class="grp">${all.length?`<div class="row wbar"><span class="prog"><i style="width:${dn/all.length*100}%"></i></span><span class="num">${dn} of ${all.length}</span></div>`:''}${open.length?open.map(taskRow).join(''):all.length?`<div class="row allclear">Well done, Roch. You've done everything this week.</div>`:'<div class="row sec">Nothing open. Add tasks in Plan.</div>'}</div>
   ${next.length?sh('Next actions')+`<div class="grp">${next.map(p=>`<button class="row col" style="gap:2px" data-act="gonext" data-id="${esc(p.id)}"><span class="fn">${esc(p.name)}</span><span>${esc(p.nextAction)}</span></button>`).join('')}</div>`:''}
   <div class="sh"></div><div class="grp"><div class="row"><span class="grow col" style="gap:2px"><b style="font-weight:600">${streak()} day streak</b><span class="fn">${ci?'Checked in today':"Check in when you've done your day"}</span></span><button class="btn" data-act="checkin" ${ci?'disabled':''}>${ci?'Done':'Check in'}</button></div></div>`;
 }
 
 function vPlan(){
   const cw=focusWeek(),w=ui.week||cw,list=S.tasks.filter(t=>t.week===w);
-  return `<div class="grp weeks" id="weeks">${Array.from({length:WEEKS},(_,i)=>i+1).map(n=>{const o=S.tasks.filter(t=>t.week===n&&!t.isDone).length;return `<button class="wk ${n===w?'on':''}" data-act="week" data-n="${n}"><b>W${n}</b><small>${o||''}</small></button>`}).join('')}</div>
+  return `<div class="grp weeks" id="weeks">${Array.from({length:WEEKS},(_,i)=>i+1).map(n=>{const o=S.tasks.filter(t=>t.week===n&&!t.isDone).length;const tot=S.tasks.filter(t=>t.week===n).length;return `<button class="wk ${n===w?'on':''}" data-act="week" data-n="${n}"><b>W${n}</b><small>${o||(tot?'✓':'')}</small></button>`}).join('')}</div>
   ${sh('Week '+w)}<div class="grp">${list.length?list.map(t=>ui.editing?delRow(t.id,'task',`<span class="grow">${esc(t.title)}</span>`):taskRow(t)).join(''):'<div class="row sec">No tasks yet.</div>'}</div>
   ${sh('Add to week '+w)}<div class="grp">
    <label class="row"><input class="f" id="newTask" placeholder="What needs to happen?" enterkeyhint="done" autocomplete="off"></label>
@@ -271,7 +286,19 @@ function render(){
 
 /* ---------- actions ---------- */
 const find=(arr,id)=>arr.find(x=>x.id===id);
-const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1400)};
+const NICE=['Nice one, Roch','One down','Ticked off','Good work','Moving','That\'s progress','Keep it rolling'];
+function celebrate(big,title,text){$('cBig').textContent=big;$('cTitle').textContent=title;$('cText').textContent=text;const c=$('cele');
+  c.querySelectorAll('i').forEach(x=>x.remove());const cols=['#e0472b','#ff8a5c','#ffffff','#f2c14e'];
+  for(let k=0;k<70;k++){const x=document.createElement('i');x.style.left=Math.random()*100+'%';x.style.background=cols[k%cols.length];x.style.animationDuration=(1.6+Math.random()*1.8)+'s';x.style.animationDelay=Math.random()*.6+'s';c.append(x)}
+  c.classList.add('on');$('cOk').focus()}
+function rewardTask(w){const all=S.tasks.filter(t=>t.week===w),left=all.filter(t=>!t.isDone).length;
+  if(left===0){S.celebrated=S.celebrated||[];const first=!S.celebrated.includes(w);if(first){S.celebrated.push(w);save()}
+    celebrate('✓',`Week ${w} done`,first?`Well done, Roch. You've done everything this week. ${all.length} out of ${all.length}.`:`Everything's ticked off again for week ${w}.`)}
+  else toast(`${NICE[Math.floor(Math.random()*NICE.length)]}. ${left} left this week`)}
+function rewardCheckin(){const n=streak();if([3,7,14,21,30,50,84,100].includes(n))celebrate(String(n),'Day streak',`${n} days in a row, Roch. Don't break the chain.`);else toast(`Checked in. ${n} day streak`)}
+let tt=0;const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),1800)};
+$('cOk').addEventListener('click',()=>$('cele').classList.remove('on'));
+$('cele').addEventListener('click',e=>{if(e.target.id==='cele')$('cele').classList.remove('on')});
 async function copyText(){try{await navigator.clipboard.writeText(summary());return true}catch{
   const ta=document.createElement('textarea');ta.value=summary();ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch{}ta.remove();return ok}}
 function addTask(){const i=$('newTask'),t=i.value.trim();if(!t)return;const w=ui.week||focusWeek();
@@ -285,14 +312,14 @@ document.addEventListener('click',async e=>{
   if(tab){ui.tab=tab.dataset.tab;ui.editing=false;ui.copied=false;try{localStorage.setItem(KEY+'.tab',ui.tab)}catch{};render();scrollTo(0,0);return}
   const b=e.target.closest('[data-act]');if(!b||b.tagName==='SELECT'||b.tagName==='TEXTAREA')return;
   const id=b.dataset.id,a=b.dataset.act;
-  if(a==='toggle')change(()=>{const t=find(S.tasks,id);t.isDone=!t.isDone;t.doneAt=t.isDone?Date.now():null});
-  else if(a==='checkin'){if(!checkedIn())change(()=>S.checkIns.push(dayKey()))}
-  else if(a==='goaltick')change(()=>{const g=find(S.goals,id);g.done=!g.done});
+  if(a==='toggle'){const t=find(S.tasks,id);change(()=>{t.isDone=!t.isDone;t.doneAt=t.isDone?Date.now():null});if(t.isDone)rewardTask(t.week)}
+  else if(a==='checkin'){if(!checkedIn()){change(()=>S.checkIns.push(dayKey()));rewardCheckin()}}
+  else if(a==='goaltick'){const g=find(S.goals,id);change(()=>g.done=!g.done);if(g.done)celebrate('★','Goal hit',`${g.title}. That's one of the big ones, Roch.`)}
   else if(a==='del-goal')change(()=>S.goals=S.goals.filter(x=>x.id!==id));
   else if(a==='gonext'){ui.tab='projects';ui.editing=false;try{localStorage.setItem(KEY+'.tab',ui.tab)}catch{};render();const ta=$('na-'+id);if(ta){ta.scrollIntoView({block:'center'});ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}}
   else if(a==='week'){ui.week=+b.dataset.n;render()}
   else if(a==='kind'){ui.kind=b.dataset.k;render()}
-  else if(a==='move')change(()=>{const t=find(S.tracked,id);t.stage++;t.updatedAt=Date.now()});
+  else if(a==='move'){const t=find(S.tracked,id);change(()=>{t.stage++;t.updatedAt=Date.now()});const st=STAGES[t.kind];if(t.stage>=st.length-1)celebrate('♫',`${st[st.length-1]}`,`${t.title} is ${st[st.length-1].toLowerCase()}. Well done, Roch.`);else toast(`${t.title}: ${st[t.stage]}`)}
   else if(a==='addtask')addTask();
   else if(a==='addtrack')addTrack();
   else if(a==='addproject')addProject();

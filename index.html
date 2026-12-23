@@ -212,6 +212,8 @@ function vToday(){
   ${sh('The 12-week goal'+(S.goals.length>1?'s':''))}<div class="grp">${S.goals.map(g=>`<div class="row ind ${g.done?'gdone':''}">${ui.editing?`<button class="del" aria-label="Delete goal" data-act="del-goal" data-id="${esc(g.id)}"></button>`:`<button class="tick" aria-label="${g.done?'Untick':'Tick'} goal" data-act="goaltick" data-id="${esc(g.id)}">${g.done?IC.check:IC.circle}</button>`}<input class="f grow gtitle" value="${esc(g.title)}" data-act="gtitle" data-id="${esc(g.id)}" id="gt-${esc(g.id)}" aria-label="Goal" enterkeyhint="done" autocomplete="off"></div>`).join('')}
   <label class="row ind"><span class="tick" style="opacity:.5">${IC.circle}</span><input class="f grow" id="newGoal" placeholder="Add a goal" enterkeyhint="done" autocomplete="off"></label>
   <div class="row fn">Album drops once 1,000 people are waiting.</div></div>
+  ${sh('2027 goals')}<div class="grp">${(S.yearGoals||[]).map(g=>`<div class="row ind ${g.done?'gdone':''}">${ui.editing?`<button class="del" aria-label="Delete goal" data-act="del-ygoal" data-id="${esc(g.id)}"></button>`:`<button class="tick" aria-label="${g.done?'Untick':'Tick'} goal" data-act="ygoaltick" data-id="${esc(g.id)}">${g.done?IC.check:IC.circle}</button>`}<textarea class="f grow gtitle" rows="1" data-act="ytitle" data-id="${esc(g.id)}" aria-label="2027 goal" enterkeyhint="done">${esc(g.title)}</textarea></div>`).join('')}
+  <label class="row ind"><span class="tick" style="opacity:.5">${IC.circle}</span><input class="f grow" id="newYear" placeholder="Add a 2027 goal, or paste a list" enterkeyhint="done" autocomplete="off"></label></div>
   ${sh(w===0?'Up next, week 1':'This week')}<div class="grp">${all.length?`<div class="row wbar"><span class="prog"><i style="width:${dn/all.length*100}%"></i></span><span class="num">${dn} of ${all.length}</span></div>`:''}${open.length?open.map(taskRow).join(''):all.length?`<div class="row allclear">Well done, Roch. You've done everything this week.</div>`:'<div class="row sec">Nothing open. Add tasks in Plan.</div>'}</div>
   ${next.length?sh('Next actions')+`<div class="grp">${next.map(p=>`<button class="row col" style="gap:2px" data-act="gonext" data-id="${esc(p.id)}"><span class="fn">${esc(p.name)}</span><span>${esc(p.nextAction)}</span></button>`).join('')}</div>`:''}
   <div class="sh"></div><div class="grp"><div class="row"><span class="grow col" style="gap:2px"><b style="font-weight:600">${streak()} day streak</b><span class="fn">${ci?'Checked in today':"Check in when you've done your day"}</span></span><button class="btn" data-act="checkin" ${ci?'disabled':''}>${ci?'Done':'Check in'}</button></div></div>`;
@@ -252,6 +254,7 @@ function summary(){
   s+=w===0?`12-week year starts ${f(start())} (${daysUntil()} days away).\n`:w<=WEEKS?`Week ${w} of ${WEEKS}, day ${dayOfWeek()}.\n`:'12-week year is complete.\n';
   s+=`Check-in streak: ${streak()} days.\n\n## Goals\n`;
   S.goals.forEach(g=>s+=`- [${g.done?'x':' '}] ${g.title}\n`);
+  if((S.yearGoals||[]).length){s+='\n## 2027 goals\n';S.yearGoals.forEach(g=>s+=`- [${g.done?'x':' '}] ${g.title}\n`)}
   const fw=focusWeek(),line=t=>`- ${t.title}${t.project?` [${t.project}]`:''}\n`;
   const done=S.tasks.filter(t=>t.week===fw&&t.isDone),open=S.tasks.filter(t=>t.week===fw&&!t.isDone);
   s+=`\n## Done in week ${fw}\n`+(done.length?done.map(line).join(''):'- nothing yet\n');
@@ -279,7 +282,7 @@ function render(){
   $('main').innerHTML=VIEWS[ui.tab]();
   $('tabs').innerHTML=TABS.map(([k,l,svg])=>`<button class="${k===ui.tab?'on':''}" data-tab="${k}" aria-label="${l}">${svg}<span>${l}</span></button>`).join('');
   for(const id in keep){const e=$(id);if(e&&e.type!=='date'){e.value=keep[id];e.dispatchEvent(new Event('input',{bubbles:true}))}}
-  document.querySelectorAll('textarea.boxed').forEach(grow);
+  document.querySelectorAll('textarea.f').forEach(grow);
   if(sx!=null&&$('weeks'))$('weeks').scrollLeft=sx;
   else if(ui.tab==='plan'){const on=document.querySelector('.wk.on');on&&on.scrollIntoView({inline:'center',block:'nearest'})}
 }
@@ -303,6 +306,10 @@ async function copyText(){try{await navigator.clipboard.writeText(summary());ret
   const ta=document.createElement('textarea');ta.value=summary();ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch{}ta.remove();return ok}}
 function addTask(){const i=$('newTask'),t=i.value.trim();if(!t)return;const w=ui.week||focusWeek();
   change(()=>S.tasks.push({id:uid(),title:t,week:w,project:$('newProj').value,isDone:false,doneAt:null,createdAt:Date.now()}),false);i.value='';render();$('newTask').focus()}
+const cleanLines=t=>t.split(/\r?\n/).map(l=>l.replace(/^\s*(\d+\s*[.):-]|[-*•✓]|\[[ xX]?\])\s*/,'').trim()).filter(Boolean);
+function addYear(text){const i=$('newYear'),lines=cleanLines(text??i.value);if(!lines.length)return;
+  change(()=>{S.yearGoals=S.yearGoals||[];const have=new Set(S.yearGoals.map(g=>g.title.toLowerCase()));lines.forEach(l=>{if(!have.has(l.toLowerCase())){S.yearGoals.push({id:uid(),title:l,done:false});have.add(l.toLowerCase())}})},false);
+  i.value='';render();if(lines.length>1)toast(`${lines.length} goals added`)}
 function addGoal(){const i=$('newGoal'),t=i.value.trim();if(!t)return;change(()=>S.goals.push({id:uid(),title:t,done:false}),false);i.value='';render()}
 function addTrack(){const i=$('newTrack'),t=i.value.trim();if(!t)return;change(()=>S.tracked.push({id:uid(),kind:ui.kind,title:t,stage:0,updatedAt:Date.now()}),false);i.value='';render()}
 function addProject(){const i=$('newProject'),n=i.value.trim();if(!n)return;change(()=>S.projects.push({id:uid(),name:n,nextAction:'',status:'On track'}),false);i.value='';render()}
@@ -315,6 +322,8 @@ document.addEventListener('click',async e=>{
   if(a==='toggle'){const t=find(S.tasks,id);change(()=>{t.isDone=!t.isDone;t.doneAt=t.isDone?Date.now():null});if(t.isDone)rewardTask(t.week)}
   else if(a==='checkin'){if(!checkedIn()){change(()=>S.checkIns.push(dayKey()));rewardCheckin()}}
   else if(a==='goaltick'){const g=find(S.goals,id);change(()=>g.done=!g.done);if(g.done)celebrate('★','Goal hit',`${g.title}. That's one of the big ones, Roch.`)}
+  else if(a==='ygoaltick'){const g=find(S.yearGoals,id);change(()=>g.done=!g.done);if(g.done)celebrate('2027',"You did it, Roch",g.title)}
+  else if(a==='del-ygoal')change(()=>S.yearGoals=S.yearGoals.filter(x=>x.id!==id));
   else if(a==='del-goal')change(()=>S.goals=S.goals.filter(x=>x.id!==id));
   else if(a==='gonext'){ui.tab='projects';ui.editing=false;try{localStorage.setItem(KEY+'.tab',ui.tab)}catch{};render();const ta=$('na-'+id);if(ta){ta.scrollIntoView({block:'center'});ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}}
   else if(a==='week'){ui.week=+b.dataset.n;render()}
@@ -334,6 +343,7 @@ document.addEventListener('change',e=>{
   const t=e.target,a=t.dataset.act,id=t.dataset.id;
   if(a==='stage')change(()=>{const x=find(S.tracked,id);x.stage=+t.value;x.updatedAt=Date.now()});
   else if(a==='status')change(()=>find(S.projects,id).status=t.value);
+  else if(a==='ytitle'){const g=find(S.yearGoals||[],id),n=t.value.replace(/\s*\n\s*/g,' ').trim();if(!g)return;if(!n){t.value=g.title;return}if(n!==g.title)change(()=>g.title=n,false)}
   else if(a==='gtitle'){const g=find(S.goals,id),n=t.value.trim();if(!g)return;if(!n){t.value=g.title;return}if(n!==g.title)change(()=>g.title=n,false)}
   else if(a==='pname'){const p=find(S.projects,id),n=t.value.trim();if(!p)return;if(!n){t.value=p.name;return}
     if(n!==p.name)change(()=>{const old=p.name;p.name=n;S.tasks.forEach(x=>{if(x.project===old)x.project=n})},false)}
@@ -343,10 +353,13 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
   const t=e.target;
   if(t.dataset.act==='next'){change(()=>find(S.projects,t.dataset.id).nextAction=t.value,false);grow(t)}
+  else if(t.tagName==='TEXTAREA'&&t.classList.contains('f'))grow(t);
   const btn={newTask:'addTask',newTrack:'addTrack',newProject:'addProject'}[t.id];if(btn&&$(btn))$(btn).disabled=!t.value.trim();
 });
 function grow(t){t.style.height='auto';t.style.height=t.scrollHeight+'px'}
-document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target.id;if(e.target.id==='newGoal'){e.preventDefault();addGoal();return}if(/pname|gtitle/.test(e.target.dataset.act||'')){e.preventDefault();e.target.blur();return}
+document.addEventListener('paste',e=>{const id=e.target.id;if(id!=='newYear'&&id!=='newGoal')return;const t=e.clipboardData?.getData('text')||'';if(!/\n/.test(t.trim()))return;e.preventDefault();
+  if(id==='newYear')addYear(t);else{const ls=cleanLines(t);change(()=>ls.forEach(l=>S.goals.push({id:uid(),title:l,done:false})),false);render();toast(`${ls.length} goals added`)}});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target.id;if(e.target.id==='newGoal'){e.preventDefault();addGoal();return}if(e.target.id==='newYear'){e.preventDefault();addYear();return}if(/pname|gtitle|ytitle/.test(e.target.dataset.act||'')){e.preventDefault();e.target.blur();return}
   if(id==='newTask'){e.preventDefault();addTask()}else if(id==='newTrack'){e.preventDefault();addTrack()}else if(id==='newProject'){e.preventDefault();addProject()}});
 
 

@@ -111,6 +111,8 @@ nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;st
 @media (prefers-reduced-motion:reduce){.cele .card,.cele i{animation:none}.cele i{display:none}}
 .wbar{display:flex;align-items:center;gap:12px}
 .wbar .prog{flex:1;height:8px;border-radius:4px}.wbar .prog i{border-radius:4px;transition:width .3s}
+.syncdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sec);margin-right:8px}.syncdot.ok{background:#34c759}.syncdot.bad{background:var(--red)}
+input.key{-webkit-text-security:disc}
 .allclear{color:var(--accent);font-weight:600}
 </style>
 </head>
@@ -119,6 +121,7 @@ nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;st
 <main id="main"></main>
 <nav><div class="in" id="tabs"></div></nav>
 <div class="toast" id="toast"></div>
+<div class="cele" id="ask" role="dialog" aria-modal="true"><div class="card"><h2 id="aTitle"></h2><p id="aText"></p><div class="col" style="gap:10px"><button class="btn" id="aYes"></button><button class="link" style="justify-content:center" id="aNo"></button></div></div></div>
 <div class="cele" id="cele" role="dialog" aria-modal="true"><div class="card"><div class="big" id="cBig"></div><h2 id="cTitle"></h2><p id="cText"></p><button class="btn" id="cOk">Nice</button></div></div>
 <script>
 {
@@ -156,7 +159,49 @@ try{const t=localStorage.getItem(KEY+'.tab');if(t)ui.tab=t}catch{}
 let ref=null,writing=false,again=false,timer=0;
 function push(){if(!ref)return;if(writing){again=true;return}writing=true;
   ref.set(JSON.parse(JSON.stringify(S))).catch(()=>{}).finally(()=>{writing=false;if(again){again=false;push()}})}
-function save(){S.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}clearTimeout(timer);timer=setTimeout(push,400)}
+function save(){S.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}clearTimeout(timer);timer=setTimeout(push,400);queueSync()}
+
+/* ---------- sync between devices: one JSON file in a private GitHub repo ---------- */
+const SYNC_REPO='rubbl28/project-brain-data',SYNC_FILE='brain.json',SK=KEY+'.sync';
+const TOKEN_URL='https://github.com/settings/personal-access-tokens/new?name=Project%20Brain%20sync&description=Lets%20Project%20Brain%20sync%20between%20devices&target_name=rubbl28&expires_in=none&contents=write';
+let sync=null;try{sync=JSON.parse(localStorage.getItem(SK))}catch{}
+const syncUI={state:sync?'idle':'off',msg:''};
+const saveSync=()=>{try{sync?localStorage.setItem(SK,JSON.stringify(sync)):localStorage.removeItem(SK)}catch{}};
+const enc=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o)))),dec=b=>JSON.parse(decodeURIComponent(escape(atob(b.replace(/\s/g,'')))));
+const ghApi=(path,method='GET',body,token=sync?.token)=>fetch('https://api.github.com/repos/'+SYNC_REPO+path,{method,cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},body:body&&JSON.stringify(body)});
+function syncStatus(state,msg=''){syncUI.state=state;syncUI.msg=msg;if(ui.tab==='claude')safeRender()}
+async function pull(token){const r=await ghApi('/contents/'+SYNC_FILE,'GET',null,token);if(r.status===404)return{missing:true};if(!r.ok)throw r.status;const j=await r.json();return{data:dec(j.content),sha:j.sha}}
+function adopt(d,quiet){try{localStorage.setItem(KEY+'.backup',JSON.stringify(S))}catch{}migrate(d);S=d;try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}safeRender();if(!quiet)toast('Updated from your other device')}
+let gT=0,gBusy=false,gAgain=false;
+function queueSync(){if(!sync)return;clearTimeout(gT);gT=setTimeout(ghPush,1500)}
+async function ghPush(){if(!sync)return;if(gBusy){gAgain=true;return}gBusy=true;syncStatus('busy');
+  try{let r=await ghApi('/contents/'+SYNC_FILE,'PUT',{message:'Sync',content:enc(S),...(sync.sha?{sha:sync.sha}:{})});
+    if(r.status===409||r.status===422){const p=await pull();sync.sha=p.sha||null;
+      if(p.data&&(p.data.updatedAt||0)>(S.updatedAt||0)){adopt(p.data);r=null}
+      else r=await ghApi('/contents/'+SYNC_FILE,'PUT',{message:'Sync',content:enc(S),...(sync.sha?{sha:sync.sha}:{})})}
+    if(r&&!r.ok)throw r.status;if(r){const j=await r.json();sync.sha=j.content.sha}
+    sync.last=Date.now();saveSync();syncStatus('ok')}
+  catch(e){syncStatus('bad',e===401||e===403?'Your sync key stopped working. Disconnect and connect again with a new key.':"Couldn't reach GitHub. It'll try again.")}
+  finally{gBusy=false;if(gAgain){gAgain=false;ghPush()}}}
+async function syncNow(){if(!sync||gBusy)return;syncStatus('busy');
+  try{const p=await pull();if(p.missing){sync.sha=null;return ghPush()}
+    sync.sha=p.sha;const ru=p.data.updatedAt||0,lu=S.updatedAt||0;
+    if(ru>lu)adopt(p.data);else if(lu>ru)return ghPush();
+    sync.last=Date.now();saveSync();syncStatus('ok')}
+  catch(e){syncStatus('bad',e===401||e===403?'Your sync key stopped working. Disconnect and connect again with a new key.':"Couldn't reach GitHub. It'll try again.")}}
+const pl=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+const count=x=>`${pl((x.goals||[]).length+(x.yearGoals||[]).length,'goal')}, ${pl((x.tasks||[]).length,'task')}, changed ${x.updatedAt?new Date(x.updatedAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'never'}`;
+function ask(title,text,yes,no){return new Promise(res=>{$('aTitle').textContent=title;$('aText').textContent=text;$('aYes').textContent=yes;$('aNo').textContent=no;const a=$('ask');a.classList.add('on');
+  const done=v=>{a.classList.remove('on');$('aYes').onclick=$('aNo').onclick=null;res(v)};$('aYes').onclick=()=>done(true);$('aNo').onclick=()=>done(false)})}
+async function connect(token){token=token.trim();if(!token)return;syncStatus('busy','Checking your key…');
+  try{const r=await ghApi('','GET',null,token);if(!r.ok){syncStatus('off',r.status===404?"That key can't see the project-brain-data repo. Make sure you picked it under Repository access.":"That key didn't work. Check you copied all of it.");return}
+    const p=await pull(token);
+    if(p.missing){sync={token,sha:null};saveSync();await ghPush();toast('Sync is on. This device is the master copy');return}
+    if(!S.updatedAt){sync={token,sha:p.sha};adopt(p.data,true);toast('Sync is on. Your data is here')}
+    else{const useOther=await ask('Which data should Project Brain keep?',`Your other device has ${count(p.data)}. This device has ${count(S)}.`,"Use my other device's data","Keep this device's data");
+      sync={token,sha:p.sha};if(useOther){adopt(p.data,true);toast('Sync is on. Your data is here')}else{saveSync();await ghPush();toast("Sync is on. This device's data was kept");return}}
+    sync.last=Date.now();saveSync();syncStatus('ok')}
+  catch{sync=null;syncStatus('off',"Couldn't reach GitHub. Check your connection and try again.")}}
 function change(fn,redraw=true){fn();save();if(redraw)render()}
 (async()=>{try{
   const db=await window.claude?.use?.('db');if(!db)return;
@@ -269,7 +314,18 @@ function vClaude(){
    <div class="row"><button class="link" data-act="share">${IC.share} Share update</button></div>
    <div class="row"><button class="link" data-act="copy">${IC.copy} ${ui.copied?'Copied':'Copy update'}</button></div></div>
   ${sh('Preview')}<div class="grp"><div class="row"><pre>${esc(summary())}</pre></div></div>
-  ${sh('12-week year')}<div class="grp"><label class="row"><span class="grow">Starts</span><input type="date" id="startDate" value="${esc(S.cycleStart)}"></label></div>`;
+  ${sh('12-week year')}<div class="grp"><label class="row"><span class="grow">Starts</span><input type="date" id="startDate" value="${esc(S.cycleStart)}"></label></div>
+  ${sh('Sync between devices')}<div class="grp">${sync?`
+   <div class="row"><span class="syncdot ${syncUI.state==='ok'?'ok':syncUI.state==='bad'?'bad':''}"></span><span class="grow">${syncUI.state==='busy'?'Syncing…':syncUI.state==='bad'?'Not synced':'Synced'}${sync.last&&syncUI.state!=='busy'?`<span class="fn"> · ${new Date(sync.last).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</span>`:''}</span></div>
+   ${syncUI.msg?`<div class="row fn">${esc(syncUI.msg)}</div>`:''}
+   <div class="row"><button class="link" data-act="sync-now">Sync now</button></div>
+   <div class="row"><button class="link" data-act="sync-copy">Copy sync key for another device</button></div>
+   <div class="row"><button class="link" style="color:var(--red)" data-act="sync-off">Turn off sync on this device</button></div>`:`
+   <div class="row fn">Keeps your iPhone and iPad the same. Paste your sync key on each device once.</div>
+   ${syncUI.msg?`<div class="row fn" style="color:var(--red)">${esc(syncUI.msg)}</div>`:''}
+   <label class="row"><input class="f key" id="syncKey" placeholder="Paste sync key" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+   <div class="row"><button class="link" data-act="sync-connect">${syncUI.state==='busy'?'Connecting…':'Connect'}</button></div>
+   <div class="row"><a class="link" href="${TOKEN_URL}" target="_blank" rel="noopener">Make a sync key on GitHub</a></div>`}</div>`;
 }
 
 const VIEWS={today:vToday,plan:vPlan,trackers:vTrackers,projects:vProjects,claude:vClaude};
@@ -335,6 +391,10 @@ document.addEventListener('click',async e=>{
   else if(a==='del-task')change(()=>S.tasks=S.tasks.filter(x=>x.id!==id));
   else if(a==='del-tracked')change(()=>S.tracked=S.tracked.filter(x=>x.id!==id));
   else if(a==='del-project')change(()=>S.projects=S.projects.filter(x=>x.id!==id));
+  else if(a==='sync-connect')connect($('syncKey').value);
+  else if(a==='sync-now')syncNow();
+  else if(a==='sync-copy'){try{await navigator.clipboard.writeText(sync.token);toast('Sync key copied')}catch{toast("Couldn't copy the key")}}
+  else if(a==='sync-off'){if(await ask('Turn off sync here?','Your data stays on this device. It just stops syncing.','Turn off sync','Cancel')){sync=null;saveSync();syncStatus('off')}}
   else if(a==='copy'){if(await copyText()){ui.copied=true;render()}else toast('Select the preview text to copy')}
   else if(a==='share'){try{await navigator.share({title:'Project brain update',text:summary()})}catch(err){if(err?.name!=='AbortError'){if(await copyText()){ui.copied=true;render();toast('Sharing is off here, so it was copied')}}}}
 });
@@ -364,8 +424,9 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.tar
 
 
 /* refresh the day-based bits when the app comes back to the front */
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)safeRender()});
-render();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){safeRender();syncNow()}});
+setInterval(()=>{if(!document.hidden)syncNow()},30000);
+render();syncNow();
 }
 </script>
 </body>

@@ -297,13 +297,24 @@ function vPlan(){
 function vTrackers(){
   const k=ui.kind,st=STAGES[k],items=S.tracked.filter(t=>t.kind===k).sort((a,b)=>b.updatedAt-a.updatedAt);
   const fin=items.filter(t=>t.stage>=st.length-1).length;
-  return `<div class="seg" role="tablist">${Object.keys(STAGES).map(n=>`<button class="${n===k?'on':''}" data-act="kind" data-k="${n}">${n}</button>`).join('')}</div>
-  ${sh(`${fin} of ${items.length} finished`)}<div class="grp">${items.length?items.map(t=>{const s=Math.min(t.stage,st.length-1);
+  const folders=k==='Songs'?(S.folders||[]):[];
+  const row=t=>{const s=Math.min(t.stage,st.length-1),cur=folders.find(f=>f.id===t.folder);
    return `<div class="row">${ui.editing?`<button class="del" aria-label="Delete" data-act="del-tracked" data-id="${esc(t.id)}"></button>`:''}<div class="grow col" style="gap:8px">
     <div style="display:flex;align-items:center;gap:8px"><b class="grow" style="font-weight:600">${esc(t.title)}</b><span class="menu"><span>${esc(st[s])}</span><select data-act="stage" data-id="${esc(t.id)}" aria-label="Stage">${st.map((n,i)=>`<option value="${i}" ${i===s?'selected':''}>${n}</option>`).join('')}</select></span></div>
     <div class="caps">${st.map((_,i)=>`<i class="${i<=s?'on':''}"></i>`).join('')}</div>
-    ${s<st.length-1?`<button class="link fn" style="color:var(--accent);min-height:32px;align-self:flex-start" data-act="move" data-id="${esc(t.id)}">Move to ${st[s+1]}</button>`:''}</div></div>`}).join(''):`<div class="row sec">Nothing here yet. Add your first ${SINGULAR[k]} below.</div>`}</div>
-  ${sh('Add a '+SINGULAR[k])}<div class="grp"><label class="row"><input class="f" id="newTrack" placeholder="Title" enterkeyhint="done" autocomplete="off"></label><div class="row"><button class="link" data-act="addtrack" id="addTrack" disabled>Add</button></div></div>`;
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">${s<st.length-1?`<button class="link fn" style="color:var(--accent);min-height:32px" data-act="move" data-id="${esc(t.id)}">Move to ${st[s+1]}</button>`:'<span></span>'}${folders.length?`<span class="menu" style="font-size:13px"><span>${esc(cur?cur.name:'No folder')}</span><select data-act="folder" data-id="${esc(t.id)}" aria-label="Folder"><option value="">No folder</option>${folders.map(f=>`<option value="${esc(f.id)}" ${f===cur?'selected':''}>${esc(f.name)}</option>`).join('')}</select></span>`:''}</div></div></div>`};
+  const empty=`<div class="row sec">Nothing here yet. Add your first ${SINGULAR[k]} below.</div>`;
+  let list=`${sh(`${fin} of ${items.length} finished`)}<div class="grp">${items.length?items.map(row).join(''):empty}</div>`;
+  if(folders.length){
+    const loose=items.filter(t=>!folders.some(f=>f.id===t.folder));
+    list=`<div class="foot">${fin} of ${items.length} finished</div>`+folders.map(f=>{const inside=items.filter(t=>t.folder===f.id);
+      return `${sh(`${f.name} (${inside.length})`)}<div class="grp">${ui.editing?`<div class="row ind"><button class="del" aria-label="Delete folder" data-act="del-folder" data-id="${esc(f.id)}"></button><input class="f grow pname" value="${esc(f.name)}" data-act="fname" data-id="${esc(f.id)}" id="fn-${esc(f.id)}" aria-label="Folder name" enterkeyhint="done" autocomplete="off"></div>`:''}${inside.length?inside.map(row).join(''):'<div class="row sec">Empty. Pick this folder on a song.</div>'}</div>`}).join('')
+      +(loose.length?`${sh('No folder')}<div class="grp">${loose.map(row).join('')}</div>`:'');
+  }
+  return `<div class="seg" role="tablist">${Object.keys(STAGES).map(n=>`<button class="${n===k?'on':''}" data-act="kind" data-k="${n}">${n}</button>`).join('')}</div>
+  ${list}
+  ${sh('Add a '+SINGULAR[k])}<div class="grp"><label class="row"><input class="f" id="newTrack" placeholder="Title" enterkeyhint="done" autocomplete="off"></label><div class="row"><button class="link" data-act="addtrack" id="addTrack" disabled>Add</button></div></div>
+  ${k==='Songs'?`${sh('New folder')}<div class="grp"><label class="row"><input class="f" id="newFolder" placeholder="Folder name, e.g. EP" enterkeyhint="done" autocomplete="off"></label><div class="row"><button class="link" data-act="addfolder" id="addFolder" disabled>Add folder</button></div></div>`:''}`;
 }
 
 function vProjects(){
@@ -327,7 +338,7 @@ function summary(){
   {const wk=winsSince(daysAgo(6));s+=`\n## Wins in the last 7 days (${wk.length})\n`+(wk.length?wk.map(w=>`- ${w.text}\n`).join(''):'- none yet\n')}
   s+='\n## Projects\n';S.projects.forEach(p=>s+=`- ${p.name} (${p.status}): ${p.nextAction.trim()||'no next action set'}\n`);
   for(const k of Object.keys(STAGES)){const it=S.tracked.filter(t=>t.kind===k).sort((a,b)=>b.updatedAt-a.updatedAt);
-    s+=`\n## ${k}\n`+(it.length?it.map(t=>`- ${t.title}: ${STAGES[k][Math.min(t.stage,STAGES[k].length-1)]}\n`).join(''):'- none yet\n')}
+    s+=`\n## ${k}\n`+(it.length?it.map(t=>{const f=(S.folders||[]).find(x=>x.id===t.folder);return `- ${t.title}: ${STAGES[k][Math.min(t.stage,STAGES[k].length-1)]}${f?` [${f.name}]`:''}\n`}).join(''):'- none yet\n')}
   return s;
 }
 function vClaude(){
@@ -430,6 +441,7 @@ function vWins(){
 }
 function addGoal(){const i=$('newGoal'),t=i.value.trim();if(!t)return;change(()=>S.goals.push({id:uid(),title:t,done:false}),false);i.value='';render()}
 function addTrack(){const i=$('newTrack'),t=i.value.trim();if(!t)return;change(()=>S.tracked.push({id:uid(),kind:ui.kind,title:t,stage:0,updatedAt:Date.now()}),false);i.value='';render()}
+function addFolder(){const i=$('newFolder'),n=i.value.trim();if(!n)return;change(()=>(S.folders||(S.folders=[])).push({id:uid(),name:n}),false);i.value='';render()}
 function addProject(){const i=$('newProject'),n=i.value.trim();if(!n)return;change(()=>S.projects.push({id:uid(),name:n,nextAction:'',status:'On track'}),false);i.value='';render()}
 
 document.addEventListener('click',async e=>{
@@ -455,6 +467,8 @@ document.addEventListener('click',async e=>{
   else if(a==='addtask')addTask();
   else if(a==='addtrack')addTrack();
   else if(a==='addproject')addProject();
+  else if(a==='addfolder')addFolder();
+  else if(a==='del-folder')change(()=>{S.folders=S.folders.filter(x=>x.id!==id);S.tracked.forEach(t=>{if(t.folder===id)delete t.folder})});
   else if(a==='del-task')change(()=>S.tasks=S.tasks.filter(x=>x.id!==id));
   else if(a==='del-tracked')change(()=>S.tracked=S.tracked.filter(x=>x.id!==id));
   else if(a==='del-project')change(()=>S.projects=S.projects.filter(x=>x.id!==id));
@@ -469,6 +483,8 @@ $('edit').addEventListener('click',()=>{ui.editing=!ui.editing;render()});
 document.addEventListener('change',e=>{
   const t=e.target,a=t.dataset.act,id=t.dataset.id;
   if(a==='stage')change(()=>{const x=find(S.tracked,id);x.stage=+t.value;x.updatedAt=Date.now()});
+  else if(a==='folder')change(()=>find(S.tracked,id).folder=t.value);
+  else if(a==='fname'){const f=find(S.folders,id),n=t.value.trim();if(!f)return;if(!n){t.value=f.name;return}if(n!==f.name)change(()=>f.name=n,false)}
   else if(a==='status')change(()=>find(S.projects,id).status=t.value);
   else if(a==='ytitle'){const g=find(S.yearGoals||[],id),n=t.value.replace(/\s*\n\s*/g,' ').trim();if(!g)return;if(!n){t.value=g.title;return}if(n!==g.title)change(()=>g.title=n,false)}
   else if(a==='gtitle'){const g=find(S.goals,id),n=t.value.trim();if(!g)return;if(!n){t.value=g.title;return}if(n!==g.title)change(()=>g.title=n,false)}
@@ -482,12 +498,12 @@ document.addEventListener('input',e=>{
   const t=e.target;
   if(t.dataset.act==='next'){change(()=>find(S.projects,t.dataset.id).nextAction=t.value,false);grow(t)}
   else if(t.tagName==='TEXTAREA'&&t.classList.contains('f'))grow(t);
-  const btn={newTask:'addTask',newTrack:'addTrack',newProject:'addProject'}[t.id];if(btn&&$(btn))$(btn).disabled=!t.value.trim();
+  const btn={newTask:'addTask',newTrack:'addTrack',newProject:'addProject',newFolder:'addFolder'}[t.id];if(btn&&$(btn))$(btn).disabled=!t.value.trim();
 });
 function grow(t){t.style.height='auto';t.style.height=t.scrollHeight+'px'}
 document.addEventListener('paste',e=>{const id=e.target.id;if(id!=='newYear'&&id!=='newGoal')return;const t=e.clipboardData?.getData('text')||'';if(!/\n/.test(t.trim()))return;e.preventDefault();
   if(id==='newYear')addYear(t);else{const ls=cleanLines(t);change(()=>ls.forEach(l=>S.goals.push({id:uid(),title:l,done:false})),false);render();toast(`${ls.length} goals added`)}});
-document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target.id;if(e.target.id==='newGoal'){e.preventDefault();addGoal();return}if(e.target.id==='newYear'){e.preventDefault();addYear();return}if(e.target.id==='newWin'&&!e.shiftKey){e.preventDefault();addWins(e.target.value);return}if(/pname|gtitle|ytitle/.test(e.target.dataset.act||'')){e.preventDefault();e.target.blur();return}
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const id=e.target.id;if(id==='newFolder'){e.preventDefault();addFolder();return}if(e.target.dataset.act==='fname'){e.preventDefault();e.target.blur();return}if(e.target.id==='newGoal'){e.preventDefault();addGoal();return}if(e.target.id==='newYear'){e.preventDefault();addYear();return}if(e.target.id==='newWin'&&!e.shiftKey){e.preventDefault();addWins(e.target.value);return}if(/pname|gtitle|ytitle/.test(e.target.dataset.act||'')){e.preventDefault();e.target.blur();return}
   if(id==='newTask'){e.preventDefault();addTask()}else if(id==='newTrack'){e.preventDefault();addTrack()}else if(id==='newProject'){e.preventDefault();addProject()}});
 
 
